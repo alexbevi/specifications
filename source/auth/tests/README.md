@@ -22,18 +22,18 @@ have the following keys:
 - `uri`: A string containing the URI to be parsed.
 - `valid:` A boolean indicating if the URI should be considered valid.
 - `credential`: If null, the credential must not be considered configured for the the purpose of deciding if the driver
-  should authenticate to the topology. If non-null, it is an object containing one or more of the following properties
-  of a credential:
-  - `username`: A string containing the username. For auth mechanisms that do not utilize a password, this may be the
-    entire `userinfo` token from the connection string.
-  - `password`: A string containing the password.
-  - `source`: A string containing the authentication database.
-  - `mechanism`: A string containing the authentication mechanism. A null value for this key is used to indicate that a
-    mechanism wasn't specified and that mechanism negotiation is required. Test harnesses should modify the mechanism
-    test as needed to assert this condition.
-  - `mechanism_properties`: A document containing mechanism-specific properties. It specifies a subset of properties
-    that must match. If a key exists in the test data, it must exist with the corresponding value in the credential.
-    Other values may exist in the credential without failing the test.
+    should authenticate to the topology. If non-null, it is an object containing one or more of the following properties
+    of a credential:
+    - `username`: A string containing the username. For auth mechanisms that do not utilize a password, this may be the
+        entire `userinfo` token from the connection string.
+    - `password`: A string containing the password.
+    - `source`: A string containing the authentication database.
+    - `mechanism`: A string containing the authentication mechanism. A null value for this key is used to indicate that a
+        mechanism wasn't specified and that mechanism negotiation is required. Test harnesses should modify the mechanism
+        test as needed to assert this condition.
+    - `mechanism_properties`: A document containing mechanism-specific properties. It specifies a subset of properties
+        that must match. If a key exists in the test data, it must exist with the corresponding value in the credential.
+        Other values may exist in the credential without failing the test.
 
 If any key is missing, no assertion about that key is necessary. Except as specified explicitly above, if a key is
 present, but the test value is null, the observed value for that key must be uninitialized (whatever that means for a
@@ -45,3 +45,45 @@ Testing whether a URI is valid or not should simply be a matter of checking whet
 construction) raises an error or exception.
 
 If a credential is configured, its properties must be compared to the `credential` field.
+
+## Prose Tests
+
+### 1. Driver rejects a PLAIN authentication credential with NUL character
+
+These tests MUST be run by drivers that allow credentials to be configured outside of a connection string (e.g. in a
+`MongoCredential` or `ClientOptions`). They MAY be skipped by any driver whose language does not permit constructing a
+string with a NUL character (`U+0000`).
+
+For each test case, drivers MUST assert that a **driver-side** error is raised for the specified authentication fields.
+Depending on where the driver validates credentials, the error MAY be raised during any of the following steps:
+
+1. When the specified authentication fields are constructed in code (e.g. in a `MongoCredential` or `ClientOptions`).
+2. When a `MongoClient` is constructed with the options from step 1.
+3. When the client from step 2 is used to attempt a `ping` operation, provided that no authentication message is sent to
+    the server.
+
+Drivers MUST assert that the error message contains the string "cannot contain NUL characters".
+
+#### Case 1: NUL character in username
+
+Authentication fields:
+
+```javascript
+{
+  username: "user\0name",
+  password: "password",
+  mechanism: "PLAIN"
+}
+```
+
+#### Case 2: NUL character in password
+
+Authentication fields:
+
+```javascript
+{
+  username: "username",
+  password: "pass\0word",
+  mechanism: "PLAIN"
+}
+```
