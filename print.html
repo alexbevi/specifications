@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e1940e9c.js";
+            window.path_to_searchindex_js = "searchindex-99b8d1d3.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-c2b477e5.js"></script>
@@ -5706,31 +5706,35 @@ indicating that the URI could not be used to find hostnames. The error SHALL inc
 found.</p>
 <p>Before validating returned hostnames, drivers MUST normalize them as follows, in this order:</p>
 <ol>
-<li>Any trailing <code>.</code> MUST be stripped. For example, <code>host.mydomain.net.</code> becomes <code>host.mydomain.net</code>.</li>
-<li>The hostname MUST be converted to its A-label (Punycode) form.</li>
+<li>A single trailing <code>.</code> MUST be stripped. For example, <code>host.mydomain.net.</code> becomes <code>host.mydomain.net</code>.</li>
+<li>The hostname MUST be converted to its A-label (Punycode) form. If Punycode conversion fails, the driver MUST raise an
+error and MUST NOT initiate a connection to the hostname.</li>
 <li>The hostname MUST be normalized to lowercase using ASCII case folding.</li>
 </ol>
 <p>Drivers MUST use the normalized hostnames, rather than the hostnames exactly as returned by DNS, to populate the
-seedlist.</p>
+seedlist. Drivers MUST NOT modify the normalized hostnames when populating the seedlist.</p>
 <p>The <code>{domainname}</code> that returned hostnames are validated against MUST have the same three normalizations applied, so
 that neither trailing dots, case, nor Unicode/Punycode encoding can affect the comparison. When <code>{domainname}</code> comes
 from <code>srvAllowedHostsSuffix</code>, steps 1-3 of <a href="#srvallowedhostssuffix">srvAllowedHostsSuffix</a> already apply them. The
 leading <code>.</code> that step 6 prepends makes the value a label-aligned suffix and is not part of this normalization.</p>
 <p>Drivers MAY differ in which IDNA processing standard they use for the A-label conversion as long as the same conversion
 is applied to both sides of the comparison: the returned hostnames and the <code>{domainname}</code> they are validated against.</p>
-<p>A driver MUST verify every host name returned through SRV records. How that verification is performed depends on which
+<p>A driver MUST validate every host name returned through SRV records. How that validation is performed depends on which
 options are configured:</p>
 <ul>
 <li>When neither <a href="#srvallowedhostssuffix"><code>srvAllowedHostsSuffix</code></a> nor <a href="#srvhostvalidator"><code>srvHostValidator</code></a> is
 configured, the returned host name MUST share the original SRV’s <code>{domainname}</code>. In addition, when the SRV record
 hostname has fewer than three <code>.</code> separated parts, the returned hostname MUST have at least one more domain level
-than the SRV record hostname.</li>
+than the SRV record hostname. The returned host name MUST also satisfy the
+<a href="#hostname-label-requirement">label requirement</a>.</li>
 <li>When <a href="#srvallowedhostssuffix"><code>srvAllowedHostsSuffix</code></a> is configured, the returned host name MUST end in <code>.</code> followed
-by the <code>srvAllowedHostsSuffix</code> value after normalization.</li>
+by the <code>srvAllowedHostsSuffix</code> value after normalization. The returned host name MUST also satisfy the
+<a href="#hostname-label-requirement">label requirement</a>.</li>
 <li>When <a href="#srvhostvalidator"><code>srvHostValidator</code></a> is configured, the driver MUST pass each returned host name to the
 validator and MUST treat the value it returns as the complete verdict: a returned host name is valid if and only if
-the validator returns <code>true</code>. Drivers MUST NOT additionally apply the <code>{domainname}</code> check or the domain level
-requirement described above, whether before or after calling the validator.</li>
+the validator returns <code>true</code>. Drivers MUST NOT additionally apply the <code>{domainname}</code> check, the domain level
+requirement or the <a href="#hostname-label-requirement">label requirement</a> described above, whether before or after calling
+the validator.</li>
 </ul>
 <p>Drivers MUST raise an error and MUST NOT initiate a connection to any returned hostname which does not fulfill these
 requirements.</p>
@@ -5741,6 +5745,13 @@ seedlist with all hosts.</p>
 select that many hosts and use them to populate the seedlist. Drivers SHOULD use the
 <a href="https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle#The_modern_algorithm">Fisher-Yates shuffle</a> for
 randomization.</p>
+<h5 id="hostname-label-requirement"><a class="header" href="#hostname-label-requirement">Hostname label requirement</a></h5>
+<p>After normalization, every <code>.</code> separated label of a returned host name MUST be non-empty and MUST contain only ASCII
+letters, digits, hyphen (<code>-</code>) and underscore (<code>_</code>). A host name that does not satisfy this requirement does not fulfill
+the verification requirements above. For example, none of the following are valid returned host names for
+<code>mongodb+srv://prod.example.com</code>: <code>[host].example.com</code>, <code>host,x.example.com</code>, <code>host#.example.com</code>,
+<code>host:27017.example.com</code>, <code>host%2Eexample.com</code>, <code>a..example.com</code> and <code>hos t.example.com</code>.</p>
+<p>The requirement does not apply to the <code>srvAllowedHostsSuffix</code> value.</p>
 <h3 id="default-connection-string-options"><a class="header" href="#default-connection-string-options">Default Connection String Options</a></h3>
 <p>As a second preprocessing step, a Client MUST also query the DNS server for TXT records on <code>{hostname}</code>. If available, a
 TXT record provides default connection string options. The maximum length of a TXT record string is 255 characters, but
@@ -5853,6 +5864,24 @@ gives users more control over SRV host validation logic.</p>
 <p>In <a href="#srvallowedhostssuffix">srvAllowedHostsSuffix</a>, the 4th step of validation for the parameter includes an allowlist.
 Without the allowlist, these suffixes would be rejected by the PSL algorithm – specifically the <code>*</code> rule. The suffixes
 on this list are all either specially reserved or commonly recognized for private usage.</p>
+<h3 id="rationale-for-the-hostname-label-requirement"><a class="header" href="#rationale-for-the-hostname-label-requirement">Rationale for the hostname label requirement</a></h3>
+<p>The domain check only compares the end of a returned host name, so it says nothing about the labels in front of it. A
+host name such as <code>[attacker.example].mongodb.com</code> or <code>attacker.example,x.mongodb.com</code> ends in the SRV’s domain, yet a
+driver that later parses the host name as a host list, a URL authority or a <code>[host]</code> literal can end up connecting to
+<code>attacker.example</code>. Reports against the Java and C# drivers had exactly this shape. Rejecting a list of known bad
+delimiters would miss the next one, so the requirement lists the characters that are allowed instead.</p>
+<p>The allowed set is deliberately smaller than RFC 1123 in what it checks, to avoid rejecting host names that resolve and
+are in use today: it applies no length limits and no rules about leading or trailing hyphens, and it allows underscore.
+Non-ASCII names are not a concern because the requirement applies after conversion to A-label form.</p>
+<p>The requirement is not applied to the <code>srvAllowedHostsSuffix</code> value itself. That value is set by the application, not
+returned by DNS, so an attacker who controls the DNS responder cannot change it. Additionally, the
+<a href="#srvallowedhostssuffix">srvAllowedHostsSuffix</a> section requires that drivers do not validate the hostname suffix value.
+Not applying the hostname label requirement does allow invalid hostname suffixes to be set (e.g.
+<code>srvAllowedHostsSuffix=ex%21ample.com</code>), but any invalid SRV hostname is still filtered out by the hostname label
+requirement, resulting in no hosts to connect to.</p>
+<p>The requirement is not applied when <code>srvHostValidator</code> is configured, because the validator is already the complete
+verdict. Requiring drivers to use a verified host name as-is, and never to re-parse it, keeps a host name that was
+validated as one host from becoming a different host later, even if the label requirement is relaxed in the future.</p>
 <h2 id="justifications"><a class="header" href="#justifications">Justifications</a></h2>
 <h3 id="why-are-multiple-key-value-pairs-allowed-in-one-txt-record"><a class="header" href="#why-are-multiple-key-value-pairs-allowed-in-one-txt-record">Why Are Multiple Key-Value Pairs Allowed in One TXT Record?</a></h3>
 <p>One could imagine an alternative design in which each TXT record would allow only one URI option. No <code>&amp;</code> character would
@@ -5876,6 +5905,12 @@ left the behaviour of supporting UTF-8 characters as unspecified.</p>
 <p>In the future we could consider using the priority and weight fields of the SRV records.</p>
 <h2 id="changelog-14"><a class="header" href="#changelog-14">ChangeLog</a></h2>
 <ul>
+<li>
+<p>2026-11-20: Require each label of a returned SRV host name to be non-empty and to consist only of ASCII letters,
+digits, hyphen and underscore. Require a verified host name to be used as the seed’s host without further parsing.
+Also clarify that only a single trailing <code>.</code> is stripped from a returned SRV host name, and clarify what happens
+when Punycode conversion fails.</p>
+</li>
 <li>
 <p>2026-11-13: Document rationale for PSL validation and change SHOULD to MAY.</p>
 </li>
@@ -12340,6 +12375,11 @@ from the connection string.</li>
 configured, the given validator MUST be used to verify the returned host names, and any error raised by the
 validator MUST be treated as a <code>false</code> response.</li>
 </ul>
+<p>Unless a validator is configured, the returned host name MUST also satisfy the
+<a href="#hostname-label-requirement">hostname label requirement</a>,
+and a verified host name MUST be used to populate the topology as described in
+<a href="#querying-dns">Querying DNS</a>, without
+percent-decoding or any other re-parsing.</p>
 <p>Regardless of how verification is accomplished, when this verification fails, a driver:</p>
 <ul>
 <li>MUST NOT add such a non-compliant host name to the topology</li>
@@ -12437,6 +12477,9 @@ were familiar with the old behaviour. We do not expect this to negatively impact
 <p>No future work is expected.</p>
 <h2 id="changelog-22"><a class="header" href="#changelog-22">Changelog</a></h2>
 <ul>
+<li>
+<p>2026-11-10: Apply the hostname label requirement to returned host names.</p>
+</li>
 <li>
 <p>2026-09-16: Add <code>srvHostValidator</code> as a MongoClient option.</p>
 </li>
@@ -20839,6 +20882,9 @@ internally by the server on those versions, and its value could have adverse eff
 from mistakenly specifying this option, drivers manually verify it is only sent to 4.4+ servers.</p>
 <h4 id="changelog-37"><a class="header" href="#changelog-37">Changelog</a></h4>
 <ul>
+<li>
+<p>2026-11-30: Added prose test for creating a search index without specifying <code>name</code> and <code>type</code>.</p>
+</li>
 <li>
 <p>2026-06-17: Remove pre-4.2 version references.</p>
 </li>

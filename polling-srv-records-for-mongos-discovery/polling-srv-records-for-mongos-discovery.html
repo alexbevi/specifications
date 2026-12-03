@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-e1940e9c.js";
+            window.path_to_searchindex_js = "../searchindex-99b8d1d3.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-c2b477e5.js"></script>
@@ -239,6 +239,11 @@ from the connection string.</li>
 configured, the given validator MUST be used to verify the returned host names, and any error raised by the
 validator MUST be treated as a <code>false</code> response.</li>
 </ul>
+<p>Unless a validator is configured, the returned host name MUST also satisfy the
+<a href="../initial-dns-seedlist-discovery/initial-dns-seedlist-discovery.html#hostname-label-requirement">hostname label requirement</a>,
+and a verified host name MUST be used to populate the topology as described in
+<a href="../initial-dns-seedlist-discovery/initial-dns-seedlist-discovery.html#querying-dns">Querying DNS</a>, without
+percent-decoding or any other re-parsing.</p>
 <p>Regardless of how verification is accomplished, when this verification fails, a driver:</p>
 <ul>
 <li>MUST NOT add such a non-compliant host name to the topology</li>
@@ -336,6 +341,9 @@ were familiar with the old behaviour. We do not expect this to negatively impact
 <p>No future work is expected.</p>
 <h2 id="changelog"><a class="header" href="#changelog">Changelog</a></h2>
 <ul>
+<li>
+<p>2026-11-10: Apply the hostname label requirement to returned host names.</p>
+</li>
 <li>
 <p>2026-09-16: Add <code>srvHostValidator</code> as a MongoClient option.</p>
 </li>
